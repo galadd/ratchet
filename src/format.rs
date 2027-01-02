@@ -3,6 +3,8 @@
 //! No Rust struct layout is ever written to disk. See FORMAT.md for the
 //! authoritative byte-level specification.
 
+use std::sync::OnceLock;
+
 use crate::error::{Result, StorageError};
 
 pub const FORMAT_VERSION: u16 = 1;
@@ -21,6 +23,36 @@ pub const FRAME_OVERHEAD: usize = FRAME_HEADER_SIZE + FRAME_CHECKSUM_SIZE; // 14
 
 /// Upper bound on one payload, to bound allocations and keep framed length in u32.
 pub const MAX_PAYLOAD_LEN: u32 = 1 << 20; // 1 MiB
+
+fn crc32_table() -> &'static [u32; 256] {
+    static TABLE: OnceLock<[u32; 256]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = [0u32; 256];
+        for (i, entry) in table.iter_mut().enumerate() {
+            let mut c = i as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+            *entry = c;
+        }
+        table
+    })
+}
+
+/// IEEE CRC32 (reflected polynomial 0xEDB88320), initializing with 0xFFFFFFFF
+/// and XORing the result with 0xFFFFFFFF.
+pub fn crc32(data: &[u8]) -> u32 {
+    let table = crc32_table();
+    let mut crc = !0u32;
+    for &byte in data {
+        crc = table[((crc ^ u32::from(byte)) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    !crc
+}
 
 /// Total framed record length for a payload of `payload_len` bytes.
 /// Returns `RecordTooLarge` if the payload exceeds the format limit.
