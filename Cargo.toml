@@ -2,5 +2,7 @@
 name = "ratchet"
 version = "0.1.0"
 edition = "2024"
+description = "Deterministic record-oriented storage with structual sharing"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
